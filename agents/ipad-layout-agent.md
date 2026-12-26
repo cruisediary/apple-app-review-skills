@@ -77,7 +77,7 @@ Saved: docs/appstore-audit/YYYY-MM-DD-ipad-layout.md
 ## Usage
 
 ```
-/ipad-layout-audit
+/ipad-audit
 ```
 
 Run when: TestFlight testers report layout issues on iPad, or before any submission targeting iPad.

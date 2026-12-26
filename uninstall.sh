@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # uninstall.sh — apple-app-review-skills uninstaller
-# Removes all skills, agents, and commands installed by install.sh
+# Removes the skills, agents, and commands that install.sh recorded in its manifest,
+# plus files recognisable as coming from installs that predate the manifest.
 
 set -e
 
@@ -13,6 +14,16 @@ YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m'
 
+# shellcheck source=scripts/common.sh
+source "$REPO_DIR/scripts/common.sh"
+
+usage() {
+  echo "Usage: bash uninstall.sh [--project] [--dry-run]"
+  echo "  --project  remove from .claude/ of the current git repository"
+  echo "  --dry-run  show what would be removed without deleting anything"
+  echo "  --help     show this help"
+}
+
 # --- Parse flags ---
 PROJECT_MODE=false
 DRY_RUN=false
@@ -21,6 +32,8 @@ for arg in "$@"; do
   case "$arg" in
     --project) PROJECT_MODE=true ;;
     --dry-run) DRY_RUN=true ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo -e "${RED}Error:${NC} unknown option: $arg" >&2; usage >&2; exit 1 ;;
   esac
 done
 
@@ -52,67 +65,58 @@ if [ ! -d "$TARGET_DIR" ]; then
 fi
 
 REMOVED=0
-NOT_FOUND=0
+KEPT=0
 
 remove_path() {
-  local path="$1"
-  local label="$2"
-  if [ -e "$path" ]; then
-    if [ "$DRY_RUN" = true ]; then
-      echo -e "  ${BLUE}dry${NC}   $label"
-    else
-      rm -rf "$path"
-      echo -e "  ${GREEN}rm${NC}    $label"
-    fi
-    REMOVED=$((REMOVED + 1))
+  local rel="$1"
+  [ -e "$TARGET_DIR/$rel" ] || return 0
+  if [ "$DRY_RUN" = true ]; then
+    echo -e "  ${BLUE}dry${NC}   $rel"
   else
-    echo -e "  ${YELLOW}skip${NC}  $label (not found)"
-    NOT_FOUND=$((NOT_FOUND + 1))
+    rm -rf "${TARGET_DIR:?}/$rel"
+    echo -e "  ${GREEN}rm${NC}    $rel"
   fi
+  REMOVED=$((REMOVED + 1))
 }
 
-# --- Remove skills ---
-echo "Removing skills..."
-for category in layout permissions ugc privacy quality business metadata; do
-  src_dir="$REPO_DIR/skills/$category"
-  dst_dir="$TARGET_DIR/skills/$category"
-  if [ -d "$src_dir" ]; then
-    for skill_dir in "$src_dir"/*/; do
-      [ -d "$skill_dir" ] || continue
-      skill_name="$(basename "$skill_dir")"
-      remove_path "$dst_dir/$skill_name" "skills/$category/$skill_name/"
-    done
-    # Remove the category dir if now empty
-    if [ "$DRY_RUN" = false ] && [ -d "$dst_dir" ] && [ -z "$(ls -A "$dst_dir")" ]; then
-      rmdir "$dst_dir"
+# --- Files recorded by install.sh ---
+echo "Removing installed files..."
+if [ -f "$(manifest_path)" ]; then
+  while IFS= read -r rel; do
+    if valid_entry "$rel"; then
+      remove_path "$rel"
     fi
+  done < "$(manifest_path)"
+fi
+
+# --- Files from installs that predate the manifest ---
+LEGACY_SKILLS="$(legacy_skill_paths)"
+if [ -n "$LEGACY_SKILLS" ]; then
+  while IFS= read -r rel; do
+    remove_path "$rel"
+  done <<< "$LEGACY_SKILLS"
+fi
+
+for src in "$REPO_DIR/agents"/*.md "$REPO_DIR/commands"/*.md; do
+  [ -f "$src" ] || continue
+  rel="$(basename "$(dirname "$src")")/$(basename "$src")"
+  if in_manifest "$rel" || [ ! -e "$TARGET_DIR/$rel" ]; then
+    continue
+  fi
+  if is_repo_copy "$src" "$TARGET_DIR/$rel"; then
+    remove_path "$rel"
+  else
+    echo -e "  ${YELLOW}keep${NC}  $rel (not installed by this project)"
+    KEPT=$((KEPT + 1))
   fi
 done
-# Remove the parent skills/ dir if now empty
-if [ "$DRY_RUN" = false ] && [ -d "$TARGET_DIR/skills" ] && [ -z "$(ls -A "$TARGET_DIR/skills")" ]; then
-  rmdir "$TARGET_DIR/skills"
-fi
 
-echo ""
-echo "Removing agents..."
-for agent_file in "$REPO_DIR/agents"/*.md; do
-  [ -f "$agent_file" ] || continue
-  remove_path "$TARGET_DIR/agents/$(basename "$agent_file")" "agents/$(basename "$agent_file")"
-done
-# Remove the agents/ dir if now empty
-if [ "$DRY_RUN" = false ] && [ -d "$TARGET_DIR/agents" ] && [ -z "$(ls -A "$TARGET_DIR/agents")" ]; then
-  rmdir "$TARGET_DIR/agents"
-fi
-
-echo ""
-echo "Removing commands..."
-for cmd_file in "$REPO_DIR/commands"/*.md; do
-  [ -f "$cmd_file" ] || continue
-  remove_path "$TARGET_DIR/commands/$(basename "$cmd_file")" "commands/$(basename "$cmd_file")"
-done
-# Remove the commands/ dir if now empty
-if [ "$DRY_RUN" = false ] && [ -d "$TARGET_DIR/commands" ] && [ -z "$(ls -A "$TARGET_DIR/commands")" ]; then
-  rmdir "$TARGET_DIR/commands"
+if [ "$DRY_RUN" = false ]; then
+  rm -f "$(manifest_path)"
+  remove_empty_category_dirs
+  for dir in skills agents commands; do
+    rmdir "$TARGET_DIR/$dir" 2>/dev/null || true
+  done
 fi
 
 echo ""
@@ -122,5 +126,5 @@ echo ""
 echo -e "  Mode:    ${BLUE}${MODE_LABEL}${NC}"
 [ "$DRY_RUN" = false ] && echo -e "  Removed: ${GREEN}$REMOVED${NC}"
 [ "$DRY_RUN" = true  ] && echo -e "  Would remove: ${BLUE}$REMOVED${NC}"
-[ "$NOT_FOUND" -gt 0 ] && echo -e "  Not found:    ${YELLOW}$NOT_FOUND${NC}"
+[ "$KEPT" -gt 0 ] && echo -e "  Kept:    ${YELLOW}$KEPT${NC}"
 echo ""
