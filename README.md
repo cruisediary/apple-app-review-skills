@@ -47,13 +47,7 @@ This project encodes Apple's full [App Store Review Guidelines](https://develope
 
 ### User-level install (global — works in all your projects)
 
-One-line install — copies all skills and agents to `~/.claude/`:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/cruisediary/apple-app-review-skills/main/install.sh | bash
-```
-
-Or clone and install manually:
+Clone the repo and run the installer — copies all skills, agents, and commands to `~/.claude/`:
 
 ```bash
 git clone https://github.com/cruisediary/apple-app-review-skills.git
@@ -83,15 +77,48 @@ Team members automatically get the skills on `git pull` — no individual instal
 ### What Gets Installed
 
 ```
-~/.claude/skills/layout/            4 skills
-~/.claude/skills/permissions/       3 skills
-~/.claude/skills/ugc/               2 skills
-~/.claude/skills/privacy/           6 skills
-~/.claude/skills/quality/           8 skills
-~/.claude/skills/business/          4 skills
-~/.claude/skills/metadata/          4 skills
+~/.claude/skills/<skill-name>/      31 skills
 ~/.claude/agents/                   5 agents
+~/.claude/commands/                 6 slash commands
 ```
+
+Skills are grouped by category in this repo but installed flat, because Claude Code
+only discovers `skills/<skill-name>/SKILL.md`. The installer also writes
+`.apple-app-review-skills.manifest`, which `uninstall.sh` uses to know what it may remove.
+
+### Custom config directory
+
+If `CLAUDE_CONFIG_DIR` is set, `install.sh` and `uninstall.sh` both install to
+and remove from that path instead of `~/.claude`:
+
+```bash
+CLAUDE_CONFIG_DIR=/path/to/config bash install.sh
+```
+
+### Updating
+
+Re-running `install.sh` skips files that already exist. To pull in the latest
+version of every skill, agent, and command, and to clean up files from older
+installs, use `--update` (or its alias `--force`). This overwrites local edits:
+
+```bash
+git pull
+bash install.sh --update
+```
+
+### Uninstalling
+
+`uninstall.sh` removes what `install.sh` put in place, mirroring its
+flags (`--project`, and `CLAUDE_CONFIG_DIR` support):
+
+```bash
+bash uninstall.sh              # user-level
+bash uninstall.sh --project    # project-level (.claude/ in the current repo)
+bash uninstall.sh --dry-run    # preview what would be deleted
+```
+
+Only files recorded by the installer, or recognisable as copies from an older
+version of it, are removed. Your own files with the same name are kept.
 
 ---
 
@@ -147,9 +174,9 @@ Runs all 31 skills and produces a prioritized rejection risk report.
 ### Targeted audits
 
 ```
-/ipad-layout-audit        # iPad layout, safe area, Dynamic Type, orientation
+/ipad-audit               # iPad layout, safe area, Dynamic Type, orientation
 /permission-audit         # NSUsageDescription completeness + request timing
-/ugc-safety-agent         # Report/block for user content and profiles
+/ugc-safety-audit         # Report/block for user content and profiles
 /privacy-audit            # Privacy policy, account deletion, ATT, manifest
 ```
 
@@ -159,9 +186,9 @@ Skills are atomic and composable:
 
 ```markdown
 ## Skills Used
-- `~/.claude/skills/layout/ipad-layout-audit.md`
-- `~/.claude/skills/business/subscription-disclosure.md`
-- `~/.claude/skills/privacy/account-deletion-check.md`
+- `~/.claude/skills/ipad-layout-audit/SKILL.md`
+- `~/.claude/skills/subscription-disclosure/SKILL.md`
+- `~/.claude/skills/account-deletion-check/SKILL.md`
 ```
 
 ---
